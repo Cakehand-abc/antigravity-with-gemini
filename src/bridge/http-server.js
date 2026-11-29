@@ -11,6 +11,7 @@ import {
 import { createWorkspaceToolkit } from '../workspace/tools.js';
 import { createOAuthServer } from '../oauth/server.js';
 import { createMcpHandler } from '../mcp/server.js';
+import { loadConfig, recordWorkspaceUsage } from './config.js';
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -65,9 +66,10 @@ export function createBridgeServer({
   initWorkspace = false,
   allowWrite = false,
 } = {}) {
-  const workspaceRoot = resolveWorkspaceRoot(workspaceDir || process.cwd(), { init: initWorkspace });
-  const projectName = path.basename(workspaceRoot);
-  const toolkit = createWorkspaceToolkit(workspaceRoot, { allowWrite });
+  let workspaceRoot = resolveWorkspaceRoot(workspaceDir || process.cwd(), { init: initWorkspace });
+  let projectName = path.basename(workspaceRoot);
+  let currentAllowWrite = Boolean(allowWrite);
+  let toolkit = createWorkspaceToolkit(workspaceRoot, { allowWrite: currentAllowWrite });
   const mcpHandler = createMcpHandler({ toolkit });
 
   let currentPublicUrl = publicUrl;
@@ -81,6 +83,17 @@ export function createBridgeServer({
   }
 
   const oauth = createOAuthServer({ getIssuerUrl, projectName });
+
+  function switchWorkspace({ targetDir, init = false, nextAllowWrite = currentAllowWrite }) {
+    const resolved = resolveWorkspaceRoot(targetDir, { init: Boolean(init) });
+    workspaceRoot = resolved;
+    projectName = path.basename(resolved);
+    currentAllowWrite = Boolean(nextAllowWrite);
+    toolkit = createWorkspaceToolkit(workspaceRoot, { allowWrite: currentAllowWrite });
+    mcpHandler.setToolkit(toolkit);
+    recordWorkspaceUsage(workspaceRoot, currentAllowWrite);
+    return workspaceRoot;
+  }
 
   function timingSafeTokenMatch(provided) {
     if (!provided || typeof provided !== 'string') return false;
@@ -154,8 +167,9 @@ export function createBridgeServer({
           ok: true,
           service: 'antigravity-with-gemini',
           projectName,
-          mode: allowWrite ? 'read+scaffold-write' : 'read-only',
-          allowWrite,
+          workspacePath: workspaceRoot,
+          mode: currentAllowWrite ? 'read+scaffold-write' : 'read-only',
+          allowWrite: currentAllowWrite,
           mcpAuth,
         });
       }
@@ -169,10 +183,45 @@ export function createBridgeServer({
 
         if (pathname === '/api/tools' && req.method === 'GET') {
           const info = await toolkit.executeTool('workspace_info', {});
+          const cfg = loadConfig();
           return sendJson(res, 200, {
-            workspace: info,
+            workspace: { ...info, workspacePath: workspaceRoot },
+            recentWorkspaces: cfg.recentWorkspaces || [],
             tools: toolkit.definitions,
           });
+        }
+
+        if (pathname === '/api/workspace' && req.method === 'POST') {
+          if (!isLoopbackDirectRequest(req)) {
+            return sendJson(res, 403, { error: 'Workspace switching is restricted to direct local loopback requests.' });
+          }
+          const bodyText = await readRequestBody(req);
+          let payload;
+          try {
+            payload = JSON.parse(bodyText || '{}');
+          } catch {
+            return sendJson(res, 400, { error: 'Invalid JSON body.' });
+          }
+          if (!payload.path || typeof payload.path !== 'string') {
+            return sendJson(res, 400, { error: '`path` directory string is required.' });
+          }
+          try {
+            switchWorkspace({
+              targetDir: payload.path,
+              init: Boolean(payload.init),
+              nextAllowWrite: payload.allowWrite !== undefined ? Boolean(payload.allowWrite) : currentAllowWrite,
+            });
+            const info = await toolkit.executeTool('workspace_info', {});
+            const cfg = loadConfig();
+            return sendJson(res, 200, {
+              ok: true,
+              workspace: { ...info, workspacePath: workspaceRoot },
+              recentWorkspaces: cfg.recentWorkspaces || [],
+              tools: toolkit.definitions,
+            });
+          } catch (err) {
+            return sendJson(res, 400, { ok: false, error: err.message, code: err.code || 'WORKSPACE_ERROR' });
+          }
         }
 
         if (pathname === '/api/tool' && req.method === 'POST') {
@@ -241,9 +290,12 @@ export function createBridgeServer({
   });
 
   return {
-    workspaceRoot,
+    get workspaceRoot() {
+      return workspaceRoot;
+    },
     pairingToken,
     server,
+    switchWorkspace,
     setPublicUrl(url) {
       currentPublicUrl = url;
     },

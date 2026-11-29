@@ -28,6 +28,27 @@
       <button id="connectBtn" class="btn primary">保存并连接</button>
     </div>
     <div id="workspaceInfo" class="meta muted">尚未连接本地工作区</div>
+
+    <hr style="border: 0; border-top: 1px solid var(--border); margin: 10px 0;" />
+
+    <label class="field">
+      <span>切换工作区路径（无需重启 CMD）</span>
+      <input id="workspacePathInput" type="text" list="recentWorkspacesList" placeholder="例如 E:\UGit\FlowPick" />
+      <datalist id="recentWorkspacesList"></datalist>
+    </label>
+    <div class="row space-between" style="margin-bottom: 8px;">
+      <label class="toggle">
+        <input id="initDirToggle" type="checkbox" />
+        <span>自动新建目录</span>
+      </label>
+      <label class="toggle">
+        <input id="allowWriteToggle" type="checkbox" />
+        <span>允许建骨架/改前审批</span>
+      </label>
+    </div>
+    <div class="row">
+      <button id="switchWorkspaceBtn" class="btn">切换工作区</button>
+    </div>
   </section>
 
   <section class="card">

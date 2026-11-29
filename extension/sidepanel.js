@@ -3,6 +3,11 @@ const pairingTokenEl = document.getElementById('pairingToken');
 const connectBtn = document.getElementById('connectBtn');
 const statusBadge = document.getElementById('statusBadge');
 const workspaceInfoEl = document.getElementById('workspaceInfo');
+const workspacePathInput = document.getElementById('workspacePathInput');
+const recentWorkspacesList = document.getElementById('recentWorkspacesList');
+const initDirToggle = document.getElementById('initDirToggle');
+const allowWriteToggle = document.getElementById('allowWriteToggle');
+const switchWorkspaceBtn = document.getElementById('switchWorkspaceBtn');
 const taskInputEl = document.getElementById('taskInput');
 const injectPlanBtn = document.getElementById('injectPlanBtn');
 const sendDiffBtn = document.getElementById('sendDiffBtn');
@@ -54,6 +59,23 @@ async function init() {
   }
 }
 
+function updateWorkspaceControls(info, recentWorkspaces = []) {
+  if (info?.workspacePath) {
+    workspacePathInput.value = info.workspacePath;
+  }
+  if (typeof info?.allowWrite === 'boolean') {
+    allowWriteToggle.checked = info.allowWrite;
+  }
+  if (Array.isArray(recentWorkspaces)) {
+    recentWorkspacesList.innerHTML = '';
+    for (const p of recentWorkspaces) {
+      const opt = document.createElement('option');
+      opt.value = p;
+      recentWorkspacesList.appendChild(opt);
+    }
+  }
+}
+
 async function refreshConnection() {
   const res = await chrome.runtime.sendMessage({ type: 'BRIDGE_TOOLS' });
   if (!res?.ok) {
@@ -61,9 +83,31 @@ async function refreshConnection() {
     return null;
   }
   setConnectedState(true, res.data.workspace);
-  log('已连接到本地只读 Bridge');
+  updateWorkspaceControls(res.data.workspace, res.data.recentWorkspaces);
+  log('已连接到本地 Bridge');
   return res.data;
 }
+
+switchWorkspaceBtn.addEventListener('click', async () => {
+  const targetPath = workspacePathInput.value.trim();
+  if (!targetPath) {
+    log('请先填写目标工作区目录路径');
+    return;
+  }
+  const res = await chrome.runtime.sendMessage({
+    type: 'BRIDGE_SWITCH_WORKSPACE',
+    path: targetPath,
+    init: initDirToggle.checked,
+    allowWrite: allowWriteToggle.checked,
+  });
+  if (!res?.ok) {
+    log(res?.error || '切换工作区失败');
+    return;
+  }
+  setConnectedState(true, res.data.workspace);
+  updateWorkspaceControls(res.data.workspace, res.data.recentWorkspaces);
+  log(`已切换工作区到: ${res.data.workspace.workspacePath}`);
+});
 
 connectBtn.addEventListener('click', async () => {
   await chrome.storage.local.set({

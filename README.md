@@ -91,7 +91,9 @@ flowchart LR
    git clone https://github.com/Cakehand-abc/antigravity-with-gemini.git
    cd antigravity-with-gemini
    ```
-3. 针对**你要规划的目标项目**启动本地 Bridge：
+3. **启动本地 Bridge（推荐后台静默模式，无需一直开着黑框 CMD）**：
+   * **方式 A（最省心，双击后台启动）**：双击仓库根目录的 [`启动后台Bridge.bat`](./启动后台Bridge.bat)（或运行 `node src/cli.js start`）。它会生成并**永久记住**一个固定的 `Pairing Token`，随后在后台静默运行，按任意键即可关掉黑框窗口；需要停止时双击 [`停止后台Bridge.bat`](./停止后台Bridge.bat)（或运行 `node src/cli.js stop`）。
+   * **方式 B（前台指定项目启动）**：
    ```powershell
    # 已有项目（严格只读）：
    node src/cli.js --workspace E:\你的项目路径
@@ -99,6 +101,7 @@ flowchart LR
    # 全新项目（目录不存在时自动创建，并允许 Gemini 建目录 & 新建骨架文件，改已有文件仍需你点批准）：
    node src/cli.js --workspace E:\你的新项目路径 --init --allow-write
    ```
+   > **提示**：换新项目时**不需要重启 CMD 或刷新插件**，直接在 Chrome 扩展侧边栏的“切换工作区路径”里修改路径点 **切换工作区** 即可！
    启动后终端会打印类似输出（请保留该终端窗口运行）：
    ```text
    ==============================================================

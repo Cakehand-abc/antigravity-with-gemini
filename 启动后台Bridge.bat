@@ -1,0 +1,5 @@
+@echo off
+chcp 65001 >nul
+node "%~dp0src\cli.js" start
+echo.
+pause

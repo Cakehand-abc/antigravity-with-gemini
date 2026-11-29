@@ -77,6 +77,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse(res);
         break;
       }
+      case 'BRIDGE_SWITCH_WORKSPACE': {
+        const res = await callBridge('/api/workspace', {
+          method: 'POST',
+          body: {
+            path: message.path || '',
+            init: Boolean(message.init),
+            allowWrite: Boolean(message.allowWrite),
+          },
+        });
+        sendResponse(res);
+        break;
+      }
       case 'BRIDGE_CALL_TOOL': {
         const res = await callBridge('/api/tool', {
           method: 'POST',

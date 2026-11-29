@@ -21,7 +21,8 @@ function jsonRpcError(id, code, message, data) {
   };
 }
 
-export function createMcpHandler({ toolkit }) {
+export function createMcpHandler({ toolkit: initialToolkit }) {
+  let toolkit = initialToolkit;
   const sessions = new Map();
 
   async function processMessage(msg, sessionId) {
@@ -200,5 +201,8 @@ export function createMcpHandler({ toolkit }) {
 
   return {
     handleHttp,
+    setToolkit(nextToolkit) {
+      toolkit = nextToolkit;
+    },
   };
 }
