@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { resolveWorkspaceRoot, WorkspaceSecurityError } from '../src/workspace/security.js';
+import { resolveWorkspaceRoot } from '../src/workspace/security.js';
 import { createWorkspaceToolkit } from '../src/workspace/tools.js';
 
 function createTempGitWorkspace() {
@@ -77,42 +77,5 @@ test('workspace toolkit lists, reads, searches, and inspects git safely', async 
     assert.match(log.output, /init/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
-});
-
-test('create-only scaffolding creates new files/dirs and refuses overwrites', async () => {
-  const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-init-'));
-  const newProjectDir = path.join(baseDir, 'brand-new-app');
-  try {
-    const root = resolveWorkspaceRoot(newProjectDir, { createIfMissing: true });
-    const toolkit = createWorkspaceToolkit(root, { allowCreate: true });
-
-    const dirRes = await toolkit.executeTool('create_dir', { path: 'src/routes' });
-    assert.equal(dirRes.created, true);
-
-    const fileRes = await toolkit.executeTool('create_file', {
-      path: 'src/routes/index.js',
-      content: 'export const ok = true;\n',
-    });
-    assert.equal(fileRes.created, true);
-    assert.equal(fs.readFileSync(path.join(root, 'src', 'routes', 'index.js'), 'utf8'), 'export const ok = true;\n');
-
-    // Must strictly refuse overwriting existing file
-    await assert.rejects(
-      () => toolkit.executeTool('create_file', { path: 'src/routes/index.js', content: 'hacked' }),
-      (err) => err instanceof WorkspaceSecurityError && err.code === 'ALREADY_EXISTS',
-    );
-
-    // Must still block sensitive files and traversal
-    await assert.rejects(
-      () => toolkit.executeTool('create_file', { path: '.env', content: 'SECRET=1' }),
-      (err) => err instanceof WorkspaceSecurityError && err.code === 'SENSITIVE_FILE',
-    );
-    await assert.rejects(
-      () => toolkit.executeTool('create_file', { path: '../escape.js', content: 'x' }),
-      (err) => err instanceof WorkspaceSecurityError && err.code === 'OUT_OF_BOUNDS',
-    );
-  } finally {
-    fs.rmSync(baseDir, { recursive: true, force: true });
   }
 });

@@ -5,8 +5,8 @@ import { promisify } from 'node:util';
 import {
   isIgnoredDir,
   isSensitivePath,
-  resolveSafeCreatePath,
   resolveSafePath,
+  resolveSafeWritePath,
   toPosixRelPath,
   WorkspaceSecurityError,
 } from './security.js';
@@ -215,63 +215,63 @@ export const TOOL_DEFINITIONS = [
       },
       additionalProperties: false,
     },
-      annotations: {
-        title: 'Git Log',
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
+    annotations: {
+      title: 'Git Log',
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
     },
-  ];
+  },
+];
 
-export const CREATE_TOOL_DEFINITIONS = [
+export const WRITE_TOOL_DEFINITIONS = [
   {
     name: 'create_dir',
     description:
-      'Create a new directory inside the workspace for project scaffolding. Fails if the target already exists; never modifies existing files.',
+      'Create a new directory (and parent directories) inside the workspace. Safe for project scaffolding.',
     inputSchema: {
       type: 'object',
       properties: {
         path: {
           type: 'string',
-          description: 'Relative directory path to create.',
+          description: 'Relative directory path inside the workspace.',
         },
       },
       required: ['path'],
       additionalProperties: false,
     },
     annotations: {
-      title: 'Create Directory (Create-Only)',
+      title: 'Create Directory',
       readOnlyHint: false,
       destructiveHint: false,
-      idempotentHint: false,
+      idempotentHint: true,
       openWorldHint: false,
     },
   },
   {
-    name: 'create_file',
+    name: 'write_file',
     description:
-      'Create a brand-new file inside the workspace for project scaffolding. Strictly refuses to overwrite or modify any existing file.',
+      'Write content to a file inside the workspace. Creating a brand-new file runs directly; overwriting an existing file requires explicit user approval.',
     inputSchema: {
       type: 'object',
       properties: {
         path: {
           type: 'string',
-          description: 'Relative file path to create.',
+          description: 'Relative file path inside the workspace.',
         },
         content: {
           type: 'string',
-          description: 'UTF-8 content for the new file.',
+          description: 'Full UTF-8 text content to write.',
         },
       },
       required: ['path', 'content'],
       additionalProperties: false,
     },
     annotations: {
-      title: 'Create New File (No Overwrite)',
+      title: 'Write File',
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       idempotentHint: false,
       openWorldHint: false,
     },
@@ -341,9 +341,9 @@ function stripSensitiveDiffSections(diffText) {
   return kept.join('');
 }
 
-export function createWorkspaceToolkit(workspaceRoot, { allowCreate = false } = {}) {
-  const definitions = allowCreate
-    ? [...TOOL_DEFINITIONS, ...CREATE_TOOL_DEFINITIONS]
+export function createWorkspaceToolkit(workspaceRoot, { allowWrite = false } = {}) {
+  const activeDefinitions = allowWrite
+    ? [...TOOL_DEFINITIONS, ...WRITE_TOOL_DEFINITIONS]
     : TOOL_DEFINITIONS;
 
   async function workspaceInfo() {
@@ -361,9 +361,9 @@ export function createWorkspaceToolkit(workspaceRoot, { allowCreate = false } = 
       isGitRepo,
       gitBranch: isGitRepo ? branchRes.stdout.trim() : null,
       dirtyFilesCount: dirtyLines.length,
-      mode: allowCreate ? 'read-only+create-only' : 'read-only',
-      allowCreate,
-      tools: definitions.map((t) => t.name),
+      mode: allowWrite ? 'read+scaffold-write' : 'read-only',
+      allowWrite,
+      tools: activeDefinitions.map((t) => t.name),
     };
   }
 
@@ -662,46 +662,49 @@ export function createWorkspaceToolkit(workspaceRoot, { allowCreate = false } = 
   }
 
   async function createDir(args = {}) {
-    if (!allowCreate) {
-      throw new WorkspaceSecurityError('Create tools are disabled. Start bridge with --allow-create to enable scaffolding.', 'CREATE_DISABLED');
+    if (!allowWrite) {
+      throw new WorkspaceSecurityError('Write tools are disabled (start bridge with --allow-write).', 'WRITE_DISABLED');
     }
-    const { absPath, relPath } = resolveSafeCreatePath(workspaceRoot, args.path);
+    const { absPath, relPath } = resolveSafeWritePath(workspaceRoot, args.path);
     fs.mkdirSync(absPath, { recursive: true });
-    return { created: true, type: 'dir', path: relPath };
-  }
-
-  async function createFile(args = {}) {
-    if (!allowCreate) {
-      throw new WorkspaceSecurityError('Create tools are disabled. Start bridge with --allow-create to enable scaffolding.', 'CREATE_DISABLED');
-    }
-    if (typeof args.content !== 'string') {
-      throw new WorkspaceSecurityError('`content` must be a string.', 'INVALID_ARGS');
-    }
-    if (Buffer.byteLength(args.content, 'utf8') > 512 * 1024) {
-      throw new WorkspaceSecurityError('File content exceeds 512 KiB limit.', 'INVALID_ARGS');
-    }
-    const { absPath, relPath } = resolveSafeCreatePath(workspaceRoot, args.path);
-    fs.mkdirSync(path.dirname(absPath), { recursive: true });
-    try {
-      fs.writeFileSync(absPath, args.content, { encoding: 'utf8', flag: 'wx' });
-    } catch (err) {
-      if (err?.code === 'EEXIST') {
-        throw new WorkspaceSecurityError(
-          `Refused to overwrite existing file "${relPath}". Only creating new files is allowed.`,
-          'ALREADY_EXISTS',
-        );
-      }
-      throw err;
-    }
     return {
       created: true,
-      type: 'file',
+      path: relPath,
+    };
+  }
+
+  async function writeFile(args = {}, { approved = false } = {}) {
+    if (!allowWrite) {
+      throw new WorkspaceSecurityError('Write tools are disabled (start bridge with --allow-write).', 'WRITE_DISABLED');
+    }
+    if (typeof args.content !== 'string') {
+      throw new WorkspaceSecurityError('`content` string is required.', 'INVALID_ARGS');
+    }
+    const { absPath, relPath, exists } = resolveSafeWritePath(workspaceRoot, args.path);
+    if (exists) {
+      const stat = fs.statSync(absPath);
+      if (stat.isDirectory()) {
+        throw new WorkspaceSecurityError(`Target path is a directory: ${relPath}`, 'INVALID_ARGS');
+      }
+      if (!approved) {
+        throw new WorkspaceSecurityError(
+          `File "${relPath}" already exists. Modifying an existing file requires explicit user approval.`,
+          'APPROVAL_REQUIRED',
+        );
+      }
+    }
+
+    fs.mkdirSync(path.dirname(absPath), { recursive: true });
+    fs.writeFileSync(absPath, args.content, 'utf8');
+    return {
+      written: true,
+      action: exists ? 'modified' : 'created',
       path: relPath,
       bytes: Buffer.byteLength(args.content, 'utf8'),
     };
   }
 
-  async function executeTool(name, args = {}) {
+  async function executeTool(name, args = {}, context = {}) {
     switch (name) {
       case 'workspace_info':
         return workspaceInfo();
@@ -719,8 +722,8 @@ export function createWorkspaceToolkit(workspaceRoot, { allowCreate = false } = 
         return gitLog(args);
       case 'create_dir':
         return createDir(args);
-      case 'create_file':
-        return createFile(args);
+      case 'write_file':
+        return writeFile(args, context);
       default:
         throw new WorkspaceSecurityError(`Unknown tool: ${name}`, 'UNKNOWN_TOOL');
     }
@@ -728,8 +731,9 @@ export function createWorkspaceToolkit(workspaceRoot, { allowCreate = false } = 
 
   return {
     workspaceRoot,
-    allowCreate,
-    definitions,
+    allowWrite,
+    readOnlyDefinitions: TOOL_DEFINITIONS,
+    definitions: activeDefinitions,
     executeTool,
   };
 }

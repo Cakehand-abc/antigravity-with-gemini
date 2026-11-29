@@ -62,12 +62,12 @@ export function createBridgeServer({
   pairingToken = crypto.randomBytes(24).toString('hex'),
   mcpAuth = true,
   publicUrl = null,
-  createIfMissing = false,
-  allowCreate = false,
+  initWorkspace = false,
+  allowWrite = false,
 } = {}) {
-  const workspaceRoot = resolveWorkspaceRoot(workspaceDir || process.cwd(), { createIfMissing });
+  const workspaceRoot = resolveWorkspaceRoot(workspaceDir || process.cwd(), { init: initWorkspace });
   const projectName = path.basename(workspaceRoot);
-  const toolkit = createWorkspaceToolkit(workspaceRoot, { allowCreate });
+  const toolkit = createWorkspaceToolkit(workspaceRoot, { allowWrite });
   const mcpHandler = createMcpHandler({ toolkit });
 
   let currentPublicUrl = publicUrl;
@@ -154,8 +154,8 @@ export function createBridgeServer({
           ok: true,
           service: 'antigravity-with-gemini',
           projectName,
-          mode: allowCreate ? 'read-only+create-only' : 'read-only',
-          allowCreate,
+          mode: allowWrite ? 'read+scaffold-write' : 'read-only',
+          allowWrite,
           mcpAuth,
         });
       }
@@ -186,12 +186,27 @@ export function createBridgeServer({
           if (!payload.tool || typeof payload.tool !== 'string') {
             return sendJson(res, 400, { error: '`tool` name is required.' });
           }
+          if ((payload.tool === 'create_dir' || payload.tool === 'write_file') && !isLoopbackDirectRequest(req)) {
+            return sendJson(res, 403, {
+              ok: false,
+              error: 'Write tools are restricted to direct local loopback requests.',
+              code: 'LOOPBACK_ONLY',
+            });
+          }
           try {
-            const result = await toolkit.executeTool(payload.tool, payload.args ?? {});
+            const result = await toolkit.executeTool(payload.tool, payload.args ?? {}, {
+              approved: Boolean(payload.approved),
+            });
             return sendJson(res, 200, { ok: true, tool: payload.tool, result });
           } catch (err) {
-            const status = err instanceof WorkspaceSecurityError ? 403 : 400;
-            return sendJson(res, status, { ok: false, error: err.message, code: err.code || 'TOOL_ERROR' });
+            const code = err?.code || 'TOOL_ERROR';
+            const status = code === 'APPROVAL_REQUIRED' ? 409 : err instanceof WorkspaceSecurityError ? 403 : 400;
+            return sendJson(res, status, {
+              ok: false,
+              error: err.message,
+              code,
+              requiresApproval: code === 'APPROVAL_REQUIRED',
+            });
           }
         }
 

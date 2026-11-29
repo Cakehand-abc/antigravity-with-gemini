@@ -80,7 +80,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case 'BRIDGE_CALL_TOOL': {
         const res = await callBridge('/api/tool', {
           method: 'POST',
-          body: { tool: message.tool, args: message.args || {} },
+          body: {
+            tool: message.tool,
+            args: message.args || {},
+            approved: Boolean(message.approved),
+          },
         });
         sendResponse(res);
         break;

@@ -76,7 +76,7 @@ export function createMcpHandler({ toolkit }) {
       return {
         status: 200,
         body: jsonRpcResult(msg.id, {
-          tools: toolkit.definitions,
+          tools: toolkit.readOnlyDefinitions || toolkit.definitions,
         }),
       };
     }
@@ -88,6 +88,15 @@ export function createMcpHandler({ toolkit }) {
         return {
           status: 200,
           body: jsonRpcError(msg.id, -32602, 'Invalid params: tool `name` is required.'),
+        };
+      }
+      if (toolName === 'create_dir' || toolName === 'write_file') {
+        return {
+          status: 200,
+          body: jsonRpcResult(msg.id, {
+            content: [{ type: 'text', text: '[READ_ONLY_MCP] Write tools are only available via local Chrome Extension bridge.' }],
+            isError: true,
+          }),
         };
       }
 

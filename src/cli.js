@@ -13,7 +13,7 @@ function parseArgs(argv) {
     mcpAuth: true,
     tunnel: false,
     init: false,
-    allowCreate: false,
+    allowWrite: false,
     help: false,
   };
 
@@ -27,7 +27,7 @@ function parseArgs(argv) {
     else if (arg === '--no-mcp-auth') opts.mcpAuth = false;
     else if (arg === '--tunnel') opts.tunnel = true;
     else if (arg === '--init') opts.init = true;
-    else if (arg === '--allow-create') opts.allowCreate = true;
+    else if (arg === '--allow-write') opts.allowWrite = true;
   }
   return opts;
 }
@@ -40,8 +40,9 @@ Usage:
 
 Options:
   -w, --workspace <dir>   Target workspace directory (default: current directory)
-      --init              Create workspace directory if it does not exist yet
-      --allow-create      Enable create-only scaffolding tools (create_dir, create_file; never overwrites)
+      --init              Create the workspace directory if it does not exist yet
+      --allow-write       Allow Gemini (via local Chrome Extension) to create dirs & new files;
+                          modifying existing files still requires explicit user approval
   -p, --port <port>       Local HTTP port (default: 4789)
       --host <host>       Bind host (default: 127.0.0.1)
       --token <secret>    Custom local pairing token for Chrome Extension
@@ -63,18 +64,19 @@ async function main() {
     workspaceDir: path.resolve(opts.workspace),
     pairingToken,
     mcpAuth: opts.mcpAuth,
-    createIfMissing: opts.init,
-    allowCreate: opts.allowCreate,
+    initWorkspace: opts.init,
+    allowWrite: opts.allowWrite,
   });
 
   const { host, port } = await bridge.listen(opts.port, opts.host);
   const localBase = `http://${host}:${port}`;
 
   console.log('==============================================================');
-  console.log(` antigravity-with-gemini (${opts.allowCreate ? 'Read-Only + Create-Only Scaffolding' : 'Read-Only Workspace Bridge'})`);
+  console.log(` antigravity-with-gemini (${opts.allowWrite ? 'Read + Scaffold-Write' : 'Read-Only'} Bridge)`);
   console.log('==============================================================');
   console.log(` Workspace      : ${bridge.workspaceRoot}`);
   console.log(` Local Server   : ${localBase}`);
+  console.log(` Write Policy   : ${opts.allowWrite ? 'create_dir & new write_file auto; overwrite requires approval' : 'strictly read-only'}`);
   console.log('');
   console.log(' [Mode B] Chrome Extension on gemini.google.com (Works everywhere):');
   console.log(`   Bridge URL   : ${localBase}`);

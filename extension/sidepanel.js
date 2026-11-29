@@ -15,17 +15,9 @@ const savePlanBtn = document.getElementById('savePlanBtn');
 const logBox = document.getElementById('logBox');
 
 let pendingCall = null;
-let allowCreateMode = false;
+let pendingRequiresApproval = false;
+let currentWorkspaceInfo = null;
 const executedFingerprints = new Set();
-const READ_ONLY_TOOLS = new Set([
-  'workspace_info',
-  'list_tree',
-  'read_file',
-  'search_code',
-  'git_status',
-  'git_diff',
-  'git_log',
-]);
 
 function log(msg) {
   const time = new Date().toLocaleTimeString();
@@ -34,18 +26,18 @@ function log(msg) {
 
 function setConnectedState(ok, info) {
   if (ok) {
+    currentWorkspaceInfo = info;
     statusBadge.textContent = '已连接';
     statusBadge.className = 'badge connected';
     const branch = info?.gitBranch ? ` (${info.gitBranch})` : '';
     const dirty = typeof info?.dirtyFilesCount === 'number' ? ` · ${info.dirtyFilesCount} dirty` : '';
-    allowCreateMode = Boolean(info?.allowCreate);
-    const modeLabel = allowCreateMode ? '只读+新建骨架(禁修改)' : '只读模式';
+    const modeLabel = info?.allowWrite ? '可建骨架 / 修改需审批' : '只读模式';
     workspaceInfoEl.textContent = `工作区: ${info?.projectName || 'unknown'}${branch}${dirty} [${modeLabel}]`;
     workspaceInfoEl.className = 'meta';
   } else {
+    currentWorkspaceInfo = null;
     statusBadge.textContent = '未连接';
     statusBadge.className = 'badge disconnected';
-    allowCreateMode = false;
     workspaceInfoEl.textContent = info || '尚未连接本地工作区';
     workspaceInfoEl.className = 'meta muted';
   }
@@ -107,34 +99,30 @@ injectPlanBtn.addEventListener('click', async () => {
 
   const taskText = taskInputEl.value.trim() || '请先了解当前项目，然后等待我的具体规划任务。';
 
-  const createToolsDoc = allowCreateMode
+  const writeToolsPrompt = currentWorkspaceInfo?.allowWrite
     ? [
-        '- create_dir: {"path":"<new_dir_path>"} (仅创建新目录)',
-        '- create_file: {"path":"<new_file_path>","content":"..."} (仅创建新文件，严禁覆盖已有文件)',
+        '- create_dir: {"path":"<relative_dir>"} (新建目录，无需审批)',
+        '- write_file: {"path":"<relative_file>","content":"..."} (首次新建文件无需审批；修改已有文件需用户点击批准)',
       ]
     : [];
 
-  const roleSummary = allowCreateMode
-    ? '你现在担任本地项目的【架构规划、项目骨架初始化与代码审查大脑】，修改已有代码和运行测试将由 Antigravity 完成。'
-    : '你现在担任本地项目的【架构规划与代码审查大脑】，本地修改和执行将由 Antigravity 完成。';
-
-  const permissionSummary = allowCreateMode
-    ? '你可以读取项目、并在需要初始化骨架时新建目录或全新文件，但严禁覆盖/修改任何已有文件，也没有执行终端命令的权限。'
-    : '你没有直接写文件或执行命令的权限，';
+  const roleDesc = currentWorkspaceInfo?.allowWrite
+    ? '你现在担任本地项目的【架构规划、骨架搭建与代码审查大脑】。你可以读取工作区，也可以创建新目录与新文件来搭建项目骨架；修改已有文件需要用户手动批准。'
+    : '你现在担任本地项目的【架构规划与代码审查大脑】，本地修改和执行将由 Antigravity 完成。你没有直接写文件或执行命令的权限。';
 
   const prompt = [
-    roleSummary,
-    `${permissionSummary}你可以通过输出如下格式向我的本地桥接器发起工具请求（每次建议请求 1 个最关键的工具）：`,
+    roleDesc,
+    '你可以通过输出如下格式向我的本地桥接器请求工具调用（每次建议请求 1 个最关键的工具）：',
     '<ag_tool>{"tool":"read_file","args":{"path":"src/cli.js","startLine":1,"endLine":120}}</ag_tool>',
     '',
-    '可用的工具：',
+    '可用工具：',
     '- list_tree: {"path":".","maxDepth":3,"maxEntries":200}',
     '- read_file: {"path":"<relative_path>","startLine":1,"endLine":200}',
     '- search_code: {"query":"<text_or_regex>","path":".","regex":false,"maxResults":40}',
     '- git_status: {}',
     '- git_diff: {"staged":false,"statOnly":false}',
     '- git_log: {"limit":15}',
-    ...createToolsDoc,
+    ...writeToolsPrompt,
     '',
     '工作规范：',
     '1. 在充分阅读相关文件之前，不要猜测代码细节；先用 <ag_tool> 按需读取关键文件。',
@@ -186,35 +174,53 @@ sendDiffBtn.addEventListener('click', async () => {
   log(tabRes?.ok ? '已将 git diff 填入 Gemini 输入框。' : tabRes?.error);
 });
 
-function setPendingCall(call) {
+function setPendingCall(call, { requiresApproval = false } = {}) {
   pendingCall = call;
+  pendingRequiresApproval = requiresApproval;
   if (!call) {
     pendingToolBox.textContent = '未检测到待执行的 <ag_tool> 请求。';
+    runPendingBtn.textContent = '执行并回填 Gemini';
     runPendingBtn.disabled = true;
     return;
   }
-  pendingToolBox.textContent = JSON.stringify(call, null, 2);
+  if (requiresApproval) {
+    pendingToolBox.textContent =
+      `⚠️ 修改已有文件需要你批准：\n目标: ${call.args?.path || ''}\n` +
+      `内容长度: ${(call.args?.content || '').length} 字符\n\n` +
+      JSON.stringify(call, null, 2);
+    runPendingBtn.textContent = '批准修改并回填';
+  } else {
+    pendingToolBox.textContent = JSON.stringify(call, null, 2);
+    runPendingBtn.textContent = '执行并回填 Gemini';
+  }
   runPendingBtn.disabled = false;
 }
 
-async function executeAndReply(call, autoSend = false) {
+async function executeAndReply(call, autoSend = false, approved = false) {
   if (!call) return;
   const res = await chrome.runtime.sendMessage({
     type: 'BRIDGE_CALL_TOOL',
     tool: call.tool,
     args: call.args || {},
+    approved,
   });
+
+  if (!res?.ok && res?.data?.requiresApproval) {
+    setPendingCall(call, { requiresApproval: true });
+    log(`⚠️ ${call.args?.path || '文件'} 已存在，已暂停自动执行，请确认后点击「批准修改并回填」`);
+    return;
+  }
 
   const payloadText = res?.ok
     ? JSON.stringify(res.data.result, null, 2)
     : `ERROR: ${res?.error || 'Tool call failed'}`;
 
   const reply = [
-    `本地只读工具 \`${call.tool}\` 返回结果：`,
+    `本地工具 \`${call.tool}\` 返回结果：`,
     '```json',
     payloadText,
     '```',
-    '请基于以上结果继续分析；如需读取更多文件请继续输出 `<ag_tool>`，信息足够请输出最终执行计划。',
+    '请基于以上结果继续；如需调用其他工具请继续输出 `<ag_tool>`，全部完成后请总结结果或输出最终执行计划。',
   ].join('\n');
 
   const tabRes = await chrome.runtime.sendMessage({
@@ -244,7 +250,7 @@ scanResponseBtn.addEventListener('click', async () => {
 
 runPendingBtn.addEventListener('click', async () => {
   if (!pendingCall) return;
-  await executeAndReply(pendingCall, false);
+  await executeAndReply(pendingCall, false, pendingRequiresApproval);
 });
 
 savePlanBtn.addEventListener('click', async () => {
@@ -269,11 +275,9 @@ chrome.runtime.onMessage.addListener((message) => {
   if (message?.type === 'GEMINI_TOOL_DETECTED' && message.call) {
     if (executedFingerprints.has(message.fingerprint)) return;
     setPendingCall(message.call);
-    if (autoRunToggle.checked && READ_ONLY_TOOLS.has(message.call.tool)) {
+    if (autoRunToggle.checked) {
       executedFingerprints.add(message.fingerprint);
       executeAndReply(message.call, true);
-    } else if (autoRunToggle.checked) {
-      log(`检测到新建操作 ${message.call.tool}，请手动点击“执行并回填 Gemini”确认。`);
     }
   }
 });
