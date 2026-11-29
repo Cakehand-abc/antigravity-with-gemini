@@ -52,13 +52,17 @@ export function toPosixRelPath(relPath) {
   return relPath.split(path.sep).join('/');
 }
 
-export function resolveWorkspaceRoot(dirPath) {
+export function resolveWorkspaceRoot(dirPath, { createIfMissing = false } = {}) {
   if (!dirPath || typeof dirPath !== 'string') {
     throw new WorkspaceSecurityError('Workspace path must be a non-empty string.');
   }
   const resolved = path.resolve(dirPath);
   if (!fs.existsSync(resolved)) {
-    throw new WorkspaceSecurityError(`Workspace directory does not exist: ${resolved}`);
+    if (createIfMissing) {
+      fs.mkdirSync(resolved, { recursive: true });
+    } else {
+      throw new WorkspaceSecurityError(`Workspace directory does not exist: ${resolved}`);
+    }
   }
   const real = fs.realpathSync(resolved);
   const stat = fs.statSync(real);
@@ -131,6 +135,71 @@ export function resolveSafePath(workspaceRoot, targetPath = '.', { allowSensitiv
 
   return {
     absPath: realTarget,
+    relPath,
+  };
+}
+
+/**
+ * Resolves a path for create-only scaffolding inside workspaceRoot.
+ * Blocks traversal, symlink escapes, ignored/sensitive paths, and existing targets.
+ */
+export function resolveSafeCreatePath(workspaceRoot, targetPath) {
+  if (typeof targetPath !== 'string' || targetPath.includes('\0') || !targetPath.trim()) {
+    throw new WorkspaceSecurityError('Target path must be a non-empty string.', 'INVALID_ARGS');
+  }
+  const cleanInput = targetPath.trim();
+  if (path.isAbsolute(cleanInput)) {
+    throw new WorkspaceSecurityError('Create path must be relative to workspace.', 'OUT_OF_BOUNDS');
+  }
+
+  const candidate = path.resolve(workspaceRoot, cleanInput);
+  if (!isWithinRoot(workspaceRoot, candidate)) {
+    throw new WorkspaceSecurityError(
+      `Access denied: "${cleanInput}" resolves outside workspace boundary.`,
+      'OUT_OF_BOUNDS',
+    );
+  }
+
+  const relPath = toPosixRelPath(path.relative(workspaceRoot, candidate));
+  if (!relPath || relPath === '.') {
+    throw new WorkspaceSecurityError('Cannot create workspace root itself.', 'INVALID_ARGS');
+  }
+
+  const segments = relPath.split('/');
+  if (segments.some((seg) => seg === '.git' || seg === 'node_modules')) {
+    throw new WorkspaceSecurityError(`Access denied: "${relPath}" targets a protected directory.`, 'SENSITIVE_FILE');
+  }
+  if (isSensitivePath(relPath)) {
+    throw new WorkspaceSecurityError(
+      `Access denied: "${relPath}" is blocked by sensitive file policy.`,
+      'SENSITIVE_FILE',
+    );
+  }
+
+  // Verify nearest existing ancestor does not escape via symlink
+  let probe = path.dirname(candidate);
+  while (!fs.existsSync(probe)) {
+    const parent = path.dirname(probe);
+    if (parent === probe) break;
+    probe = parent;
+  }
+  const realAncestor = fs.realpathSync(probe);
+  if (!isWithinRoot(workspaceRoot, realAncestor)) {
+    throw new WorkspaceSecurityError(
+      `Access denied: ancestor of "${cleanInput}" escapes workspace via symlink.`,
+      'OUT_OF_BOUNDS',
+    );
+  }
+
+  if (fs.existsSync(candidate)) {
+    throw new WorkspaceSecurityError(
+      `Refused to overwrite existing path "${relPath}". Only creating new files/directories is allowed.`,
+      'ALREADY_EXISTS',
+    );
+  }
+
+  return {
+    absPath: candidate,
     relPath,
   };
 }

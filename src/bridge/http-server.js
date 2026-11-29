@@ -62,10 +62,12 @@ export function createBridgeServer({
   pairingToken = crypto.randomBytes(24).toString('hex'),
   mcpAuth = true,
   publicUrl = null,
+  createIfMissing = false,
+  allowCreate = false,
 } = {}) {
-  const workspaceRoot = resolveWorkspaceRoot(workspaceDir || process.cwd());
+  const workspaceRoot = resolveWorkspaceRoot(workspaceDir || process.cwd(), { createIfMissing });
   const projectName = path.basename(workspaceRoot);
-  const toolkit = createWorkspaceToolkit(workspaceRoot);
+  const toolkit = createWorkspaceToolkit(workspaceRoot, { allowCreate });
   const mcpHandler = createMcpHandler({ toolkit });
 
   let currentPublicUrl = publicUrl;
@@ -152,7 +154,8 @@ export function createBridgeServer({
           ok: true,
           service: 'antigravity-with-gemini',
           projectName,
-          mode: 'read-only',
+          mode: allowCreate ? 'read-only+create-only' : 'read-only',
+          allowCreate,
           mcpAuth,
         });
       }

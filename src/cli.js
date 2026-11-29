@@ -12,6 +12,8 @@ function parseArgs(argv) {
     token: null,
     mcpAuth: true,
     tunnel: false,
+    init: false,
+    allowCreate: false,
     help: false,
   };
 
@@ -24,18 +26,22 @@ function parseArgs(argv) {
     else if (arg === '--token') opts.token = argv[++i];
     else if (arg === '--no-mcp-auth') opts.mcpAuth = false;
     else if (arg === '--tunnel') opts.tunnel = true;
+    else if (arg === '--init') opts.init = true;
+    else if (arg === '--allow-create') opts.allowCreate = true;
   }
   return opts;
 }
 
 function printHelp() {
-  console.log(`antigravity-with-gemini — Read-only workspace bridge for Gemini Web + Antigravity
+  console.log(`antigravity-with-gemini — Workspace bridge for Gemini Web + Antigravity
 
 Usage:
   node src/cli.js [options]
 
 Options:
   -w, --workspace <dir>   Target workspace directory (default: current directory)
+      --init              Create workspace directory if it does not exist yet
+      --allow-create      Enable create-only scaffolding tools (create_dir, create_file; never overwrites)
   -p, --port <port>       Local HTTP port (default: 4789)
       --host <host>       Bind host (default: 127.0.0.1)
       --token <secret>    Custom local pairing token for Chrome Extension
@@ -57,13 +63,15 @@ async function main() {
     workspaceDir: path.resolve(opts.workspace),
     pairingToken,
     mcpAuth: opts.mcpAuth,
+    createIfMissing: opts.init,
+    allowCreate: opts.allowCreate,
   });
 
   const { host, port } = await bridge.listen(opts.port, opts.host);
   const localBase = `http://${host}:${port}`;
 
   console.log('==============================================================');
-  console.log(' antigravity-with-gemini (Read-Only Workspace Bridge)');
+  console.log(` antigravity-with-gemini (${opts.allowCreate ? 'Read-Only + Create-Only Scaffolding' : 'Read-Only Workspace Bridge'})`);
   console.log('==============================================================');
   console.log(` Workspace      : ${bridge.workspaceRoot}`);
   console.log(` Local Server   : ${localBase}`);

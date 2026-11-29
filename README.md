@@ -91,10 +91,15 @@ flowchart LR
    git clone https://github.com/Cakehand-abc/antigravity-with-gemini.git
    cd antigravity-with-gemini
    ```
-3. 针对**你要规划的目标项目**启动只读 Bridge：
-   ```powershell
-   node src/cli.js --workspace E:\你的项目路径
-   ```
+3. 针对**你要规划的目标项目**启动 Bridge：
+   * **已有项目（严格只读）**：
+     ```powershell
+     node src/cli.js --workspace E:\你的项目路径
+     ```
+   * **全新项目（自动建空目录 + 允许 Gemini 搭骨架但严禁修改已有文件）**：
+     ```powershell
+     node src/cli.js --workspace E:\你的新项目路径 --init --allow-create
+     ```
    启动后终端会打印类似输出（请保留该终端窗口运行）：
    ```text
    ==============================================================
@@ -204,6 +209,8 @@ flowchart LR
 node src/cli.js [options]
 
   -w, --workspace <dir>   目标工作区目录（默认为当前终端所在目录）
+      --init              如果目标目录尚不存在，自动创建空目录
+      --allow-create      开启仅新建骨架工具（create_dir / create_file，严禁覆盖已有文件）
   -p, --port <port>       本地 HTTP 监听端口（默认 4789）
       --host <host>       监听地址（默认 127.0.0.1）
       --token <secret>    自定义 Chrome 扩展配对用的 Pairing Token

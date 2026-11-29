@@ -15,7 +15,17 @@ const savePlanBtn = document.getElementById('savePlanBtn');
 const logBox = document.getElementById('logBox');
 
 let pendingCall = null;
+let allowCreateMode = false;
 const executedFingerprints = new Set();
+const READ_ONLY_TOOLS = new Set([
+  'workspace_info',
+  'list_tree',
+  'read_file',
+  'search_code',
+  'git_status',
+  'git_diff',
+  'git_log',
+]);
 
 function log(msg) {
   const time = new Date().toLocaleTimeString();
@@ -28,11 +38,14 @@ function setConnectedState(ok, info) {
     statusBadge.className = 'badge connected';
     const branch = info?.gitBranch ? ` (${info.gitBranch})` : '';
     const dirty = typeof info?.dirtyFilesCount === 'number' ? ` · ${info.dirtyFilesCount} dirty` : '';
-    workspaceInfoEl.textContent = `工作区: ${info?.projectName || 'unknown'}${branch}${dirty} [只读模式]`;
+    allowCreateMode = Boolean(info?.allowCreate);
+    const modeLabel = allowCreateMode ? '只读+新建骨架(禁修改)' : '只读模式';
+    workspaceInfoEl.textContent = `工作区: ${info?.projectName || 'unknown'}${branch}${dirty} [${modeLabel}]`;
     workspaceInfoEl.className = 'meta';
   } else {
     statusBadge.textContent = '未连接';
     statusBadge.className = 'badge disconnected';
+    allowCreateMode = false;
     workspaceInfoEl.textContent = info || '尚未连接本地工作区';
     workspaceInfoEl.className = 'meta muted';
   }
@@ -94,18 +107,34 @@ injectPlanBtn.addEventListener('click', async () => {
 
   const taskText = taskInputEl.value.trim() || '请先了解当前项目，然后等待我的具体规划任务。';
 
+  const createToolsDoc = allowCreateMode
+    ? [
+        '- create_dir: {"path":"<new_dir_path>"} (仅创建新目录)',
+        '- create_file: {"path":"<new_file_path>","content":"..."} (仅创建新文件，严禁覆盖已有文件)',
+      ]
+    : [];
+
+  const roleSummary = allowCreateMode
+    ? '你现在担任本地项目的【架构规划、项目骨架初始化与代码审查大脑】，修改已有代码和运行测试将由 Antigravity 完成。'
+    : '你现在担任本地项目的【架构规划与代码审查大脑】，本地修改和执行将由 Antigravity 完成。';
+
+  const permissionSummary = allowCreateMode
+    ? '你可以读取项目、并在需要初始化骨架时新建目录或全新文件，但严禁覆盖/修改任何已有文件，也没有执行终端命令的权限。'
+    : '你没有直接写文件或执行命令的权限，';
+
   const prompt = [
-    '你现在担任本地项目的【架构规划与代码审查大脑】，本地修改和执行将由 Antigravity 完成。',
-    '你没有直接写文件或执行命令的权限，但可以通过输出如下格式向我的本地只读桥接器请求代码上下文（每次建议请求 1 个最关键的工具）：',
+    roleSummary,
+    `${permissionSummary}你可以通过输出如下格式向我的本地桥接器发起工具请求（每次建议请求 1 个最关键的工具）：`,
     '<ag_tool>{"tool":"read_file","args":{"path":"src/cli.js","startLine":1,"endLine":120}}</ag_tool>',
     '',
-    '可用的只读工具：',
+    '可用的工具：',
     '- list_tree: {"path":".","maxDepth":3,"maxEntries":200}',
     '- read_file: {"path":"<relative_path>","startLine":1,"endLine":200}',
     '- search_code: {"query":"<text_or_regex>","path":".","regex":false,"maxResults":40}',
     '- git_status: {}',
     '- git_diff: {"staged":false,"statOnly":false}',
     '- git_log: {"limit":15}',
+    ...createToolsDoc,
     '',
     '工作规范：',
     '1. 在充分阅读相关文件之前，不要猜测代码细节；先用 <ag_tool> 按需读取关键文件。',
@@ -240,9 +269,11 @@ chrome.runtime.onMessage.addListener((message) => {
   if (message?.type === 'GEMINI_TOOL_DETECTED' && message.call) {
     if (executedFingerprints.has(message.fingerprint)) return;
     setPendingCall(message.call);
-    if (autoRunToggle.checked) {
+    if (autoRunToggle.checked && READ_ONLY_TOOLS.has(message.call.tool)) {
       executedFingerprints.add(message.fingerprint);
       executeAndReply(message.call, true);
+    } else if (autoRunToggle.checked) {
+      log(`检测到新建操作 ${message.call.tool}，请手动点击“执行并回填 Gemini”确认。`);
     }
   }
 });
