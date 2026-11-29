@@ -1,0 +1,18 @@
+{
+  "name": "antigravity-with-gemini",
+  "version": "0.1.0",
+  "description": "Gemini Web thinks. Antigravity works. Local read-only workspace bridge (Chrome Extension + Streamable HTTP MCP with OAuth 2.1) for planning and code review with gemini.google.com.",
+  "type": "module",
+  "main": "src/cli.js",
+  "bin": {
+    "ag-gemini": "src/cli.js"
+  },
+  "scripts": {
+    "start": "node src/cli.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>Antigravity with Gemini</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <header class="header">
+    <div>
+      <h1>Antigravity × Gemini</h1>
+      <p class="subtitle">Gemini Web 规划审查 · Antigravity 本地执行</p>
+    </div>
+    <span id="statusBadge" class="badge disconnected">未连接</span>
+  </header>
+
+  <section class="card">
+    <h2>1. 本地 Bridge 连接</h2>
+    <label class="field">
+      <span>Bridge URL</span>
+      <input id="bridgeUrl" type="text" value="http://127.0.0.1:4789" />
+    </label>
+    <label class="field">
+      <span>Pairing Token</span>
+      <input id="pairingToken" type="password" placeholder="粘贴 ag-gemini 启动输出的 Token" />
+    </label>
+    <div class="row">
+      <button id="connectBtn" class="btn primary">保存并连接</button>
+    </div>
+    <div id="workspaceInfo" class="meta muted">尚未连接本地工作区</div>
+  </section>
+
+  <section class="card">
+    <h2>2. 发起规划 / 审查</h2>
+    <label class="field">
+      <span>你的任务目标（可选）</span>
+      <textarea id="taskInput" rows="3" placeholder="例如：帮我分析当前项目结构，规划新增 XX 功能的实现步骤..."></textarea>
+    </label>
+    <div class="row">
+      <button id="injectPlanBtn" class="btn primary">注入规划协议 + 目录树</button>
+      <button id="sendDiffBtn" class="btn">发送 git diff 供审查</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row space-between">
+      <h2>3. 只读工具调用桥</h2>
+      <label class="toggle">
+        <input id="autoRunToggle" type="checkbox" />
+        <span>自动只读回传</span>
+      </label>
+    </div>
+    <div id="pendingToolBox" class="tool-box muted">
+      等待 Gemini 输出 <code>&lt;ag_tool&gt;</code> 请求，或点击下方手动检测。
+    </div>
+    <div class="row">
+      <button id="scanResponseBtn" class="btn">检测最新回复</button>
+      <button id="runPendingBtn" class="btn primary" disabled>执行并回填 Gemini</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>4. 交接给 Antigravity</h2>
+    <label class="field">
+      <span>保存文件名（写入 .agents/plans/）</span>
+      <input id="planFileName" type="text" value="gemini-plan.md" />
+    </label>
+    <div class="row">
+      <button id="savePlanBtn" class="btn primary">抓取最新计划并保存</button>
+    </div>
+    <div id="logBox" class="log"></div>
+  </section>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>
